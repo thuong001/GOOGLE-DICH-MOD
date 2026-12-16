@@ -1,5 +1,5 @@
 
-name: Build GOOGLE DICH MOD APK
+name: GOOGLE DICH MOD - BUILD APK
 
 on:
   workflow_dispatch:
@@ -7,8 +7,12 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
@@ -19,24 +23,73 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
-      - name: Check Android Manifest
+      - name: Check and repair Android Manifest
+        shell: bash
         run: |
-          echo "CHECKING ANDROID MANIFEST"
-          cat -n app/src/main/AndroidManifest.xml
-          python3 -c "import xml.etree.ElementTree as ET; ET.parse('app/src/main/AndroidManifest.xml'); print('MANIFEST XML VALID')"
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          p = Path("app/src/main/AndroidManifest.xml")
+
+          if not p.exists():
+              raise SystemExit("ERROR: AndroidManifest.xml NOT FOUND")
+
+          content = p.read_text(encoding="utf-8-sig")
+          content = content.lstrip()
+
+          if content.startswith("<?xml"):
+              content = content.split("?>", 1)[1].lstrip()
+
+          p.write_text(content, encoding="utf-8")
+
+          root = ET.parse(p).getroot()
+
+          if root.tag != "manifest":
+              raise SystemExit("ERROR: Invalid manifest root")
+
+          ns = "{http://schemas.android.com/apk/res/android}"
+          app = root.find("application")
+
+          if app is None:
+              raise SystemExit("ERROR: Missing application")
+
+          activity = app.find("activity")
+
+          if activity is None:
+              raise SystemExit("ERROR: Missing activity")
+
+          print("MANIFEST CHECK PASSED")
+          print("ANDROID MANIFEST VALID")
+
+          PY
+
+      - name: Check Java source
+        run: |
+          test -f app/src/main/java/com/aienglish/googlemod/MainActivity.java
+          grep -q "package com.aienglish.googlemod;" app/src/main/java/com/aienglish/googlemod/MainActivity.java
+          echo "JAVA SOURCE CHECK PASSED"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.11.1
+          gradle-version: '8.11.1'
 
       - name: Build APK
         run: gradle assembleDebug --stacktrace
+
+      - name: Verify APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          echo "APK BUILD SUCCESSFUL"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: GOOGLE-DICH-MOD-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
